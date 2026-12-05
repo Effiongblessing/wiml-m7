@@ -4,7 +4,7 @@ Poster presented at **WiML @ NeurIPS 2026** (Atlanta).
 
 ## Authors
 
-Blessing Effiong, Somshubhra Roy, Junaid Rehman, Minju Kim,
+Blessing Effiong, Somshubhra Roy, Junaid Rehman, Minju Kim
 
 ## Summary
 
