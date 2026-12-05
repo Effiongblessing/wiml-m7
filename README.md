@@ -22,16 +22,34 @@ See `poster.pdf` for the full poster (title, abstract, method figure, and all re
 | M7 + replay (shared path) | 97.66±0.18 | 78.28±1.10 | -0.01±0.02 | 3 |
 | Joint training | 96.29±0.20 | 75.90±2.15 | n/a | 3 |
 
-Full table: `results_table.csv`.
+Full table: `data/results_table.csv` / `data/results_table.md`. Full raw numbers (including gate trajectories, engram silhouette/Davies-Bouldin scores, cross-modal alignment, PR/AUROC, replay buffer size): `data/poster_numbers.json`.
 
-## Figures
+## Figures (`figures/`)
 
-- `figures/classification.png` — per-task classification performance
-- `figures/cm_ewc_shd.png`, `figures/cm_m7_replay_shd.png`, `figures/cm_m7_replay_shared_shd.png` — SHD confusion matrices
-- `figures/gate_trajectory.png` — learned gate weight over training
-- `figures/gate_test_distribution.png` — gate weight distribution at test time
-- `figures/engram_tsne.png` — t-SNE of learned embeddings (engram structure)
+**Classification performance**
+- `classification.png` — per-task classification performance across methods
+
+**Confusion matrices** (N-MNIST and SHD, every method)
+- `cm_ewc_nmnist.png`, `cm_ewc_shd.png`
+- `cm_joint_nmnist.png`, `cm_joint_shd.png`
+- `cm_m7_noreplay_nmnist.png`, `cm_m7_noreplay_shd.png`
+- `cm_m7_replay_nmnist.png`, `cm_m7_replay_shd.png`
+- `cm_m7_replay_shared_nmnist.png`, `cm_m7_replay_shared_shd.png`
+
+**Precision-recall and ROC curves**
+- `pr_m7_replay_nmnist.png`, `pr_m7_replay_shd.png`
+- `roc_m7_replay_nmnist.png`, `roc_m7_replay_shd.png`
+
+**Gate behavior**
+- `gate_trajectory.png` — learned gate weight over training epochs
+- `gate_test_distribution.png` — gate weight distribution at test time
+
+**Engram / representation structure**
+- `engram_tsne.png` — t-SNE of learned 512-d embeddings
+- `data/engram_tsne_coords.npz` — the underlying t-SNE coordinates, if you want to re-plot or re-style the figure
 
 ## Repo purpose
 
-This repo collects the poster PDF, result figures, and summary numbers in one place to build a project page/website from.
+This repo collects the poster PDF, all result figures, and the complete numeric results (table + raw JSON) in one place to build a project page/website from.
+
+Raw training logs and model checkpoints (~430MB) are not included here to keep the repo light for web use; ask if you need those too.
