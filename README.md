@@ -4,13 +4,15 @@ Poster presented at **WiML @ NeurIPS 2026** (Atlanta).
 
 ## Authors
 
-Blessing Effiong, Somshubhra Roy, Junaid Rehman, Minju Kim
+Blessing Effiong¹, Minju Kim², Maisha Thasin³, Junaid Rehman⁴, Somshubhra Roy⁵, Veric Tan⁶, Isaac Nkrumah¹
+
+¹Saint Louis University · ²Indiana University · ³University of Waterloo · ⁴Independent Researcher · ⁵North Carolina State University · ⁶Columbia University
 
 ## Summary
 
 M7 is a spiking neural network for continual multimodal learning. It routes input through a learned softmax gate between a Hopfield associative memory and an HGRN-style gated recurrent pathway, with per-task linear heads and a compact embedding replay buffer (~1 MB for 500 stored samples). We evaluate continual learning across two sequentially learned modalities — N-MNIST (visual, event-camera) and Spiking Heidelberg Digits (SHD, auditory) — against EWC and joint-training baselines.
 
-See `poster.pdf` for the full poster (title, abstract, method figure, and all reported numbers).
+See `poster.pptx` (current, editable source) or `poster.pdf` (earlier exported snapshot — may lag behind the pptx) for the full poster: title, full author/affiliation list, method figure, and all reported numbers.
 
 ## Headline results (3 seeds, mean ± s.d.)
 
