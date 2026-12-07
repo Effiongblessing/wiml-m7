@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>M7: Modality-Adaptive Memory Gating with Embedding Replay for Continual Learning in SNNs</title>
+  <meta name="description" content="M7 is a spiking neural network that learns vision then audio sequentially with near-zero forgetting, a learned Hopfield/HGRN memory gate, and a 1 MB embedding replay buffer. WiML @ NeurIPS 2026.">
+  <meta property="og:title" content="M7: Modality-Adaptive Memory Gating for Continual Learning in SNNs">
+  <meta property="og:description" content="Cross-modal continual learning (N-MNIST → SHD) in spiking neural networks with ≈0 forgetting and no weight regularization. WiML @ NeurIPS 2026.">
+  <meta property="og:image" content="assets/figures/engram_tsne_poster.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600;8..60,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2314213d'/%3E%3Ctext x='32' y='43' font-family='Georgia,serif' font-size='30' font-weight='700' fill='white' text-anchor='middle'%3EM7%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+
+<nav class="topnav" aria-label="Sections">
+  <div class="topnav-inner">
+    <a class="brand" href="#top">M7</a>
+    <div class="navlinks">
+      <a href="#overview">Overview</a>
+      <a href="#method">Method</a>
+      <a href="#results">Results</a>
+      <a href="#trimodal">Tri-modal</a>
+      <a href="#gate">Gate</a>
+      <a href="#errors">Errors</a>
+      <a href="#engrams">Engrams</a>
+      <a href="#abstract">Abstract</a>
+      <a href="#authors">Authors</a>
+      <a href="#cite">Cite</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ============================== HERO ============================== -->
+<header class="hero" id="top">
+  <div class="wrap">
+    <p class="venue"><span class="venue-dot"></span>WiML @ NeurIPS 2026 · Atlanta</p>
+    <h1>Modality-Adaptive Memory Gating with Embedding Replay for Continual Learning in Spiking Neural Networks</h1>
+
+    <p class="author-line" id="hero-authors"><!-- filled from site-config.js --></p>
+    <p class="aff-line" id="hero-affs"></p>
+
+    <div class="btn-row" id="hero-links">
+      <a class="btn" href="assets/pdf/m7_wiml2026_abstract.pdf" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 2v6h6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        Abstract (PDF)
+      </a>
+      <!-- Code / Poster / arXiv buttons are injected from site-config.js -->
+      <a class="btn" href="#cite">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h4v4H8c0 2 1 3 3 3v2c-3 0-5-2-5-5V7zm8 0h4v4h-3c0 2 1 3 3 3v2c-3 0-5-2-5-5V7z" fill="currentColor"/></svg>
+        BibTeX
+      </a>
+    </div>
+
+    <p class="tldr"><strong>TL;DR.</strong> M7 is a spiking neural network that learns <em>vision</em>, then <em>audition</em>, one after the other, and forgets almost nothing (≈ 0 pp). It needs no weight regularization: modality-specific encoders, per-task heads, a gated Hopfield/HGRN memory, and a 1 MB embedding replay buffer do the work. Forgetting stays at ≈ 0 when a third modality, DVS Gesture, is added (preliminary).</p>
+  </div>
+</header>
+
+<!-- ============================== STATS ============================== -->
+<section class="stats-band" aria-label="Headline results">
+  <div class="wrap stats">
+    <div class="stat">
+      <div class="stat-num">≈&thinsp;0<span class="unit">pp</span></div>
+      <div class="stat-label">forgetting on N-MNIST after learning SHD, for every M7 variant (|F| ≤ 0.02 pp), and still ≈ 0 after a third modality</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num">97.7<span class="unit">%</span></div>
+      <div class="stat-label">visual accuracy kept after training on audio, with no Fisher penalty</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num">1<span class="unit">MB</span></div>
+      <div class="stat-label">replay memory: 500 stored 512-d embeddings instead of raw spike trains</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num">0.996<span class="sep">/</span>0.981</div>
+      <div class="stat-label">macro AUROC on N-MNIST / SHD after sequential training (M7&nbsp;+&nbsp;Replay)</div>
+    </div>
+  </div>
+</section>
+
+<main>
+
+<!-- ============================== OVERVIEW ============================== -->
+<section class="section" id="overview">
+  <div class="wrap">
+    <h2><span class="sec-num">01</span>Overview</h2>
+    <div class="two-col">
+      <div class="prose">
+        <p>Spiking neural networks (SNNs) on multi-sensory edge devices will have to <strong>pick up new sensory modalities over time</strong> without losing old ones. That is hard because visual and auditory neuromorphic data look nothing alike. Event-camera recordings (N-MNIST) are spatially structured and short in time. Cochlea-model encodings (SHD) are dense sequences over hundreds of frequency channels.</p>
+        <p>Prior work found that <strong>the best memory mechanism depends on the modality</strong> [3]. Hopfield associative memory reaches 97.7% on spatial vision but only 76.2% on temporal audio, while hierarchical gated recurrence (HGRN) is balanced across both. Continual learning in SNNs has mostly been tested <em>within</em> a single modality. Sequential vision&nbsp;→&nbsp;audio learning had not been evaluated systematically.</p>
+        <p class="question">Can one SNN adapt its memory routing to each modality while learning N-MNIST&nbsp;→&nbsp;SHD sequentially without forgetting?</p>
+        <p><strong>M7</strong> answers with an architecture that keeps each modality's memory separate. Modality-specific LIF encoders feed a shared dual memory (Hopfield + HGRN) mixed by a learned gate, with one head per task. A compact buffer of 512-d <em>embeddings</em>, rather than raw spikes, supports replay, following the hippocampal indexing view of memory [6]. The underlying SNN backbone [3] reaches 99.3% peak spike sparsity and ≈&nbsp;719× lower estimated energy than an ANN.</p>
+      </div>
+      <aside class="modality-cards">
+        <div class="mcard visual">
+          <div class="mcard-big">34 × 34</div>
+          <div class="mcard-title">N-MNIST · vision</div>
+          <div class="mcard-sub">event camera · spatial · T = 25 steps · 10 classes</div>
+        </div>
+        <div class="mcard-arrow" aria-hidden="true">↓ <span>learned sequentially</span></div>
+        <div class="mcard audio">
+          <div class="mcard-big">700 ch</div>
+          <div class="mcard-title">SHD · audition</div>
+          <div class="mcard-sub">cochlea model · temporal · T = 100 steps · 20 classes (English + German digits)</div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== METHOD ============================== -->
+<section class="section alt" id="method">
+  <div class="wrap">
+    <h2><span class="sec-num">02</span>Method: M7</h2>
+    <p class="lede">Modality-specific encoders, a shared dual memory with a learned router, per-task heads, and replay in embedding space.</p>
+
+    <figure class="arch">
+      <div class="arch-scroll">
+      <svg viewBox="0 0 1000 420" role="img" aria-labelledby="arch-title arch-desc">
+        <title id="arch-title">M7 architecture</title>
+        <desc id="arch-desc">N-MNIST and SHD spike inputs pass through modality-specific LIF encoders into 512-dimensional spike-rate features. An adaptive gate weights a Hopfield memory and an HGRN gating module; their weighted sum feeds per-task heads. An embedding buffer stores N-MNIST features during task 1 and replays them during task 2.</desc>
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4a5468"/></marker>
+          <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a5a00"/></marker>
+          <marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6a4ce2"/></marker>
+        </defs>
+
+        <!-- connectors -->
+        <g class="wire" marker-end="url(#ah)">
+          <path d="M190 80H223"/>
+          <path d="M190 300H223"/>
+          <path d="M400 80H420V178H438"/>
+          <path d="M400 300H420V202H438"/>
+          <path d="M560 190H580V152H598"/>
+          <path d="M580 190V236H598"/>
+          <path d="M580 152V55H598"/>
+          <path d="M770 152H788"/>
+          <path d="M770 236H788"/>
+          <path d="M812 152H850V176"/>
+          <path d="M812 236H850V212"/>
+          <path d="M866 194H878V140H888"/>
+          <path d="M878 194V248H888"/>
+        </g>
+        <path class="wire gate-wire" d="M770 55H800V140" marker-end="url(#ahg)"/>
+        <path class="wire gate-wire" d="M800 164V224" marker-end="url(#ahg)"/>
+        <path class="wire replay-wire" d="M500 232V318" marker-end="url(#ahr)"/>
+        <path class="wire replay-wire" d="M580 318V244" marker-end="url(#ahr)"/>
+        <text class="wire-label replay" x="508" y="282">store f (T1)</text>
+        <text class="wire-label replay" x="588" y="282">replay f̃ (T2)</text>
+        <text class="wire-label gate" x="794" y="110" text-anchor="end">w_hop</text>
+        <text class="wire-label gate" x="794" y="198" text-anchor="end">w_hgrn</text>
+
+        <!-- inputs -->
+        <g class="node input visual">
+          <rect x="20" y="40" width="170" height="80" rx="10"/>
+          <text x="105" y="68" class="n-title">N-MNIST</text>
+          <text x="105" y="88" class="n-sub">event camera · 34×34</text>
+          <text x="105" y="106" class="n-sub">T = 25 steps</text>
+        </g>
+        <g class="node input audio">
+          <rect x="20" y="260" width="170" height="80" rx="10"/>
+          <text x="105" y="288" class="n-title">SHD</text>
+          <text x="105" y="308" class="n-sub">cochlea model · 700 ch</text>
+          <text x="105" y="326" class="n-sub">T = 100 steps</text>
+        </g>
+
+        <!-- encoders -->
+        <g class="node enc visual">
+          <rect x="225" y="40" width="175" height="80" rx="10"/>
+          <text x="312" y="74" class="n-title">Visual encoder</text>
+          <text x="312" y="96" class="n-sub">Conv2D-LIF, β = 0.9</text>
+        </g>
+        <g class="node enc audio">
+          <rect x="225" y="260" width="175" height="80" rx="10"/>
+          <text x="312" y="294" class="n-title">Audio encoder</text>
+          <text x="312" y="316" class="n-sub">FC-LIF 700 → 512</text>
+        </g>
+
+        <!-- features -->
+        <g class="node feat">
+          <rect x="440" y="150" width="120" height="80" rx="10"/>
+          <text x="500" y="184" class="n-title">f ∈ ℝ⁵¹²</text>
+          <text x="500" y="206" class="n-sub">spike-rate features</text>
+        </g>
+
+        <!-- gate + memories -->
+        <g class="node gate">
+          <rect x="600" y="20" width="170" height="70" rx="10"/>
+          <text x="685" y="48" class="n-title">Adaptive gate</text>
+          <text x="685" y="70" class="n-sub">Softmax(W₂ ReLU(LN(W₁f)))</text>
+        </g>
+        <g class="node mem">
+          <rect x="600" y="120" width="170" height="64" rx="10"/>
+          <text x="685" y="148" class="n-title">Hopfield memory</text>
+          <text x="685" y="168" class="n-sub">256 patterns × 512-d</text>
+        </g>
+        <g class="node mem">
+          <rect x="600" y="204" width="170" height="64" rx="10"/>
+          <text x="685" y="232" class="n-title">HGRN gating</text>
+          <text x="685" y="252" class="n-sub">temporal · γ = 0.5 bound</text>
+        </g>
+
+        <!-- multipliers and sum -->
+        <g class="op"><circle cx="800" cy="152" r="12"/><text x="800" y="157">×</text></g>
+        <g class="op"><circle cx="800" cy="236" r="12"/><text x="800" y="241">×</text></g>
+        <g class="op sum"><circle cx="850" cy="194" r="16"/><text x="850" y="200">+</text></g>
+        <text class="wire-label" x="858" y="174">c</text>
+
+        <!-- heads -->
+        <g class="node head visual">
+          <rect x="890" y="110" width="100" height="60" rx="10"/>
+          <text x="940" y="135" class="n-title sm">N-MNIST head</text>
+          <text x="940" y="155" class="n-sub">LN + Linear(10)</text>
+        </g>
+        <g class="node head audio">
+          <rect x="890" y="218" width="100" height="60" rx="10"/>
+          <text x="940" y="243" class="n-title sm">SHD head</text>
+          <text x="940" y="263" class="n-sub">LN + Linear(20)</text>
+        </g>
+
+        <!-- buffer -->
+        <g class="node buffer">
+          <rect x="440" y="320" width="330" height="84" rx="10"/>
+          <text x="605" y="348" class="n-title">Embedding replay buffer</text>
+          <text x="605" y="370" class="n-sub">reservoir-sampled · 50 per class × 10 = 500 vectors</text>
+          <text x="605" y="389" class="n-sub">512-d float32 · ≈ 1 MB total</text>
+        </g>
+
+        <text class="eq" x="890" y="330">c = w_hop·Hop(f)</text>
+        <text class="eq" x="890" y="350">  + w_hgrn·HGRN(f)</text>
+      </svg>
+      </div>
+      <figcaption>M7 architecture. It builds on our hybrid Hopfield + HGRN SNN [3] and adds a learned gate, one head per task, and replay of stored T1 features (≈ 1 MB) while T2 is learned. Purple dashed arrows show the replay path: N-MNIST features are stored after task&nbsp;1 and replayed through the shared memory path during task&nbsp;2. In the <em>separate-head</em> variant, replayed features go straight to the N-MNIST head instead.</figcaption>
+    </figure>
+
+    <div class="components">
+      <div class="comp"><span class="comp-n">1</span><h4>Modality-specific encoders</h4><p>LIF SNN encoders (Conv2D for vision, fully-connected for audio) map each modality to 512-d spike-averaged features.</p></div>
+      <div class="comp"><span class="comp-n">2</span><h4>Dual memory</h4><p>A Hopfield associative memory (256 × 512-d) for spatial patterns and an HGRN temporal gate for sequences [3, 5].</p></div>
+      <div class="comp"><span class="comp-n">3</span><h4>Adaptive gate</h4><p>A small MLP, <span class="math">Softmax(W<sub>2</sub> ReLU(LN(W<sub>1</sub>f)))</span>, produces a soft mixture of Hopfield and HGRN for each input, computed from its spike-rate features.</p></div>
+      <div class="comp"><span class="comp-n">4</span><h4>Per-task heads</h4><p>A 10-way head for N-MNIST and a 20-way head for SHD prevent interference at the output layer (task-incremental setting [8]).</p></div>
+      <div class="comp"><span class="comp-n">5</span><h4>Embedding replay</h4><p>Replays stored 512-d embeddings, not raw spikes, with an auxiliary cross-entropy loss, following complementary learning systems theory [6].</p></div>
+    </div>
+
+    <div class="objective">
+      <div class="obj-label">Training objective</div>
+      <div class="obj-eq">ℒ = ℒ<sub>CE</sub> + λ<sub>s</sub> ℒ<sub>SCL</sub> + λ<sub>r</sub> ℒ<sub>replay</sub> + λ<sub>g</sub> H(gate)</div>
+      <div class="protocol">
+        <span class="pstep visual">T1 · N-MNIST</span><span class="parrow">→</span>
+        <span class="pstep buf">fill buffer</span><span class="parrow">→</span>
+        <span class="pstep audio">T2 · SHD + replay</span>
+        <span class="pnote">3 seeds · mean ± s.d.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== RESULTS ============================== -->
+<section class="section" id="results">
+  <div class="wrap">
+    <h2><span class="sec-num">03</span>Results: N-MNIST → SHD</h2>
+    <p class="lede">Every sequential method keeps forgetting at about zero. M7 does it <strong>through architecture alone</strong>, with no Fisher penalty, and stays within one s.d. of EWC on the new task.</p>
+
+    <div class="table-wrap">
+      <table class="results">
+        <caption>Continual learning results after training on N-MNIST, then SHD (mean ± s.d. over 3 seeds). <b>Bold</b> = best per column. F = drop in N-MNIST accuracy after T2 (negative = slight improvement). SHD gain = SHD accuracy after T2 minus after T1.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Method</th>
+            <th scope="col">Weight reg.</th>
+            <th scope="col" class="num">N-MNIST (%) ↑</th>
+            <th scope="col" class="num">SHD (%) ↑</th>
+            <th scope="col" class="num">F (pp) ↓</th>
+            <th scope="col" class="num">SHD gain (pp) ↑</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="baseline">
+            <th scope="row">EWC [4]</th><td><span class="tag yes">Fisher</span></td>
+            <td class="num">97.61 <span class="pm">± 0.04</span></td>
+            <td class="num"><b>78.80</b> <span class="pm">± 0.67</span></td>
+            <td class="num">0.01 <span class="pm">± 0.05</span></td>
+            <td class="num"><b>74.12</b> <span class="pm">± 0.54</span></td>
+          </tr>
+          <tr class="baseline">
+            <th scope="row">Joint training <span class="muted">(both tasks together)</span></th><td><span class="tag na">n/a</span></td>
+            <td class="num">96.29 <span class="pm">± 0.20</span></td>
+            <td class="num">75.90 <span class="pm">± 2.15</span></td>
+            <td class="num muted">n/a</td>
+            <td class="num muted">n/a</td>
+          </tr>
+          <tr class="ours first-ours">
+            <th scope="row">M7-NoReplay</th><td><span class="tag no">none</span></td>
+            <td class="num"><b>97.70</b> <span class="pm">± 0.12</span></td>
+            <td class="num">78.03 <span class="pm">± 1.16</span></td>
+            <td class="num">0.02 <span class="pm">± 0.02</span></td>
+            <td class="num">73.00 <span class="pm">± 1.37</span></td>
+          </tr>
+          <tr class="ours">
+            <th scope="row">M7 + Replay <span class="muted">(separate head)</span></th><td><span class="tag no">none</span></td>
+            <td class="num">97.60 <span class="pm">± 0.19</span></td>
+            <td class="num">76.88 <span class="pm">± 0.65</span></td>
+            <td class="num"><b>−0.02</b> <span class="pm">± 0.02</span></td>
+            <td class="num">72.10 <span class="pm">± 0.41</span></td>
+          </tr>
+          <tr class="ours">
+            <th scope="row">M7 + Replay <span class="muted">(shared path)</span></th><td><span class="tag no">none</span></td>
+            <td class="num">97.66 <span class="pm">± 0.18</span></td>
+            <td class="num">78.28 <span class="pm">± 1.10</span></td>
+            <td class="num">−0.01 <span class="pm">± 0.02</span></td>
+            <td class="num">73.23 <span class="pm">± 1.23</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callouts">
+      <div class="callout">
+        <h4>Forgetting-free by design</h4>
+        <p>|F| ≤ 0.02 pp for all three M7 variants, including <b>M7-NoReplay, which uses neither replay nor regularization</b>. Modality encoders and per-task heads keep task&nbsp;1 isolated, so only the shared memory modules change during task&nbsp;2.</p>
+      </div>
+      <div class="callout">
+        <h4>Matches EWC with no Fisher penalty</h4>
+        <p>M7 + Replay (shared path) is within one s.d. of EWC on SHD (78.28 vs. 78.80) without computing or storing a Fisher information matrix, and M7-NoReplay has the best N-MNIST accuracy of any method.</p>
+      </div>
+      <div class="callout">
+        <h4>Holds with a third modality</h4>
+        <p>Adding DVS Gesture as task&nbsp;3, the separate-head variant still forgets nothing on N-MNIST (<b>−0.01 ± 0.02 pp</b>) and reaches 80.1% on gestures. <a href="#trimodal">See the tri-modal results ↓</a></p>
+      </div>
+    </div>
+
+    <figure class="fig wide">
+      <img src="assets/figures/accuracy_after_tasks.png" alt="Bar charts of N-MNIST and SHD test accuracy after task 1 and after task 2 for EWC and three M7 variants. N-MNIST stays near 97.6% after task 2; SHD rises from 5% chance to about 77–79%." loading="lazy" data-zoom>
+      <figcaption><b>Test accuracy on each task after T1 (N-MNIST) and after T2 (SHD)</b>, mean ± s.d. over 3 seeds. N-MNIST does not drop after T2. SHD starts at chance (dashed line, 5%).</figcaption>
+    </figure>
+
+    <p class="aside-note">For reference, single-task M7 reaches 97.74 ± 0.04% on N-MNIST and 82.21 ± 0.41% on SHD, close to the M5 hybrid backbone from [3] (97.72 ± 0.05%, 82.25 ± 0.12%).</p>
+  </div>
+</section>
+
+<!-- ============================== TRI-MODAL ============================== -->
+<section class="section alt" id="trimodal">
+  <div class="wrap">
+    <h2><span class="sec-num">04</span>Adding a third modality: DVS Gesture <span class="prelim">Preliminary</span></h2>
+    <p class="lede">We extend the sequence to <strong>vision → audition → gesture</strong> (N-MNIST → SHD → DVS Gesture [7]). With separate heads, M7 still keeps forgetting at about zero.</p>
+    <p class="aside-note"><b>α</b> is the fraction of the replay gradient routed through the shared gate/Hopfield/HGRN pathway rather than a separate per-task head: α = 0 means replay is computed entirely through a dedicated head that never touches the gate; α = 1 means it is computed entirely through the same shared pathway used at inference time.</p>
+
+    <div class="protocol tri">
+      <span class="pstep visual">T1 · N-MNIST</span><span class="parrow">→</span>
+      <span class="pstep audio">T2 · SHD</span><span class="parrow">→</span>
+      <span class="pstep gesture">T3 · DVS Gesture</span>
+      <span class="pnote">3 seeds · mean ± s.d.</span>
+    </div>
+
+    <div class="table-wrap">
+      <table class="results">
+        <caption>Preliminary tri-modal results, N-MNIST → SHD → DVS Gesture (mean ± s.d. over 3 seeds). F = forgetting on N-MNIST after T3. <b>Bold</b> = best per column. Baselines for the tri-modal setting are not run yet.</caption>
+        <thead>
+          <tr>
+            <th scope="col">M7 variant</th>
+            <th scope="col" class="num">N-MNIST (%) ↑</th>
+            <th scope="col" class="num">SHD (%) ↑</th>
+            <th scope="col" class="num">DVS Gesture (%) ↑</th>
+            <th scope="col" class="num">F N-MNIST (pp) ↓</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="ours">
+            <th scope="row">Separate heads <span class="muted">(α = 0)</span></th>
+            <td class="num"><b>97.44</b> <span class="pm">± 0.17</span></td>
+            <td class="num"><b>79.18</b> <span class="pm">± 1.31</span></td>
+            <td class="num"><b>80.05</b> <span class="pm">± 1.71</span></td>
+            <td class="num"><b>−0.01</b> <span class="pm">± 0.02</span></td>
+          </tr>
+          <tr>
+            <th scope="row">Shared path <span class="muted">(α = 1)</span></th>
+            <td class="num">94.11 <span class="pm">± 5.89</span></td>
+            <td class="num">79.05 <span class="pm">± 2.44</span></td>
+            <td class="num">60.60 <span class="pm">± 18.72</span></td>
+            <td class="num">3.30 <span class="pm">± 5.71</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callouts two">
+      <div class="callout">
+        <h4>Isolation scales to three modalities</h4>
+        <p>Separate heads keep N-MNIST forgetting at <b>−0.01 ± 0.02 pp</b> after two more tasks, with far lower variance than the shared path. They are the best variant in every column.</p>
+      </div>
+      <div class="callout muted-top">
+        <h4>Shared path is unstable</h4>
+        <p>Routing replay through the shared path varies widely across seeds: N-MNIST falls as low as 87.3%, and DVS Gesture ranges from 44% to 81%. Keeping each task's head separate is what makes the result stable.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== GATE ============================== -->
+<section class="section" id="gate">
+  <div class="wrap">
+    <h2><span class="sec-num">05</span>Does the gate specialize by modality?</h2>
+    <p class="lede">A learned gate decides how much each input uses Hopfield (associative) memory and how much it uses HGRN (temporal) memory: <span class="math">[w<sub>hop</sub>, w<sub>hgrn</sub>] = Softmax(MLP(f))</span>. Our answer is careful: the gate has a clear, robust default, and accuracy doesn't depend on how audio is routed.</p>
+
+    <div class="gate-layout">
+      <figure class="fig">
+        <img src="assets/figures/gate_test_bars.png" alt="Bar chart of test-time HGRN routing weight: about zero without replay; about zero on N-MNIST and 0.01 on SHD with separate-head replay; 0.03 on N-MNIST and 0.25 with a large error bar on SHD with shared-path replay." loading="lazy" data-zoom>
+        <figcaption><b>Test-time gate weight w<sub>hgrn</sub></b>, mean ± s.d. over 3 seeds (0 = all Hopfield, 1 = all HGRN). The large SHD error bar for the shared path comes from a single seed.</figcaption>
+      </figure>
+      <div class="findings stack">
+        <div class="finding"><span class="f-key">Vision → Hopfield, in every variant</span>Test-time w<sub>hgrn</sub> on N-MNIST stays ≤ 0.03 across all runs.</div>
+        <div class="finding"><span class="f-key">Audio → HGRN is not reproducible</span>With shared-path replay, 1 of 3 seeds routes SHD to HGRN (0.25 ± 0.43). Without replay, the gate stays on Hopfield (≈ 10<sup>−8</sup>).</div>
+        <div class="finding hl"><span class="f-key">Takeaway</span>We do <b>not</b> claim modality-specific routing. SHD accuracy doesn't depend on it: the routing seed reaches 78.3%, and the other two reach 79.4% and 77.2%.</div>
+      </div>
+    </div>
+
+    <details class="limits more">
+      <summary>Gate trajectories during training</summary>
+      <figure class="fig">
+        <img src="assets/figures/gate_trajectory.png" alt="Line plots of the HGRN routing weight over training epochs for N-MNIST inputs and SHD inputs, for M7 plus replay and M7 plus replay with shared path." loading="lazy" data-zoom>
+        <figcaption>w<sub>hgrn</sub> over training (mean ± s.d. over seeds; T2 starts at epoch 40). On N-MNIST, the gate moves to Hopfield within 2 epochs in every run. On SHD, the wide bands show the seeds disagreeing.</figcaption>
+      </figure>
+    </details>
+  </div>
+</section>
+
+<!-- ============================== ERRORS ============================== -->
+<section class="section alt" id="errors">
+  <div class="wrap">
+    <h2><span class="sec-num">06</span>Where do the remaining errors come from?</h2>
+    <p class="lede">Not from forgetting. All methods make <strong>the same, interpretable</strong> SHD mistakes, mostly between English and German words for the same digit, so the bottleneck is the auditory representation.</p>
+
+    <div class="cm-viewer">
+      <div class="seg" role="tablist" aria-label="Method for confusion matrices" id="cm-tabs">
+        <button role="tab" data-m="ewc">EWC</button>
+        <button role="tab" data-m="joint">Joint</button>
+        <button role="tab" data-m="m7_noreplay">M7-NoReplay</button>
+        <button role="tab" data-m="m7_replay">M7 + Replay</button>
+        <button role="tab" data-m="m7_replay_shared" aria-selected="true">M7 + Replay (shared)</button>
+      </div>
+      <div class="fig-grid g-2">
+        <figure class="fig cm">
+          <img id="cm-nmnist" src="assets/figures/cm_m7_replay_shared_nmnist.png" alt="Row-normalized N-MNIST confusion matrix" data-zoom>
+          <figcaption>N-MNIST (10 classes), row-normalized</figcaption>
+        </figure>
+        <figure class="fig cm">
+          <img id="cm-shd" src="assets/figures/cm_m7_replay_shared_shd.png" alt="Row-normalized SHD confusion matrix" data-zoom>
+          <figcaption>SHD (20 classes: 0–9 English, 10–19 German digits)</figcaption>
+        </figure>
+      </div>
+      <p class="cm-hint">Switch methods to compare: N-MNIST stays nearly diagonal for every method (mean recall 96.3–97.7%), and the SHD off-diagonal pattern stays the same.</p>
+    </div>
+
+    <div class="pairs">
+      <div class="pair"><span class="pa">null</span><span class="px">→</span><span class="pb">zero</span><small>10 → 0 · cross-language</small></div>
+      <div class="pair"><span class="pa">sechs</span><span class="px">→</span><span class="pb">six</span><small>16 → 6 · cross-language</small></div>
+      <div class="pair"><span class="pa">neun</span><span class="px">→</span><span class="pb">nine</span><small>19 → 9 · cross-language</small></div>
+      <div class="pair"><span class="pa">one</span><span class="px">→</span><span class="pb">nine</span><small>1 → 9 · similar sound</small></div>
+    </div>
+
+    <h3 class="sub">Ranking quality, M7 + Replay (one-vs-rest)</h3>
+    <div class="fig-grid g-4">
+      <figure class="fig"><img src="assets/figures/pr_m7_replay_nmnist.png" alt="Precision-recall curves for N-MNIST, macro AP 0.985" loading="lazy" data-zoom><figcaption>N-MNIST PR · <b>AP 0.985</b></figcaption></figure>
+      <figure class="fig"><img src="assets/figures/roc_m7_replay_nmnist.png" alt="ROC curves for N-MNIST, macro AUROC 0.996" loading="lazy" data-zoom><figcaption>N-MNIST ROC · <b>AUROC 0.996</b></figcaption></figure>
+      <figure class="fig"><img src="assets/figures/pr_m7_replay_shd.png" alt="Precision-recall curves for SHD, macro AP 0.854" loading="lazy" data-zoom><figcaption>SHD PR · <b>AP 0.854</b></figcaption></figure>
+      <figure class="fig"><img src="assets/figures/roc_m7_replay_shd.png" alt="ROC curves for SHD, macro AUROC 0.981" loading="lazy" data-zoom><figcaption>SHD ROC · <b>AUROC 0.981</b></figcaption></figure>
+    </div>
+    <p class="note">Test predictions pooled over 3 seeds. Thin lines: per-class one-vs-rest curves. Bold line: macro average.</p>
+  </div>
+</section>
+
+<!-- ============================== ENGRAMS ============================== -->
+<section class="section" id="engrams">
+  <div class="wrap">
+    <h2><span class="sec-num">07</span>Engram analysis</h2>
+    <p class="lede">After sequential training, the shared 512-d feature space contains separate, <strong>modality-specific neural assemblies</strong>, much like specialized areas of sensory cortex.</p>
+
+    <div class="engram-layout">
+      <div class="tsne-card">
+        <div class="tsne-controls">
+          <div class="seg small" role="group" aria-label="Coloring" id="tsne-mode">
+            <button data-mode="modality" aria-pressed="true">By modality</button>
+            <button data-mode="nmnist" aria-pressed="false">N-MNIST class</button>
+            <button data-mode="pair" aria-pressed="false">Confusable pair</button>
+          </div>
+          <div class="seg small" role="group" aria-label="SHD pair" id="tsne-pair" hidden>
+            <button data-pair="0,10" aria-pressed="true">zero · null</button>
+            <button data-pair="6,16" aria-pressed="false">six · sechs</button>
+            <button data-pair="1,19" aria-pressed="false">one · neun</button>
+          </div>
+        </div>
+        <div class="tsne-stage">
+          <canvas id="tsne" aria-label="Interactive t-SNE of 3,000 M7 + Replay embeddings: 1,000 N-MNIST and 2,000 SHD samples" role="img"></canvas>
+          <div class="tsne-tip" id="tsne-tip" hidden></div>
+          <noscript><img src="assets/figures/engram_tsne_poster.png" alt="t-SNE of M7 + Replay engrams: N-MNIST silhouette 0.600, SHD silhouette 0.198"></noscript>
+        </div>
+        <div class="tsne-legend" id="tsne-legend"></div>
+        <p class="tsne-cap">Interactive joint t-SNE of 512-d features from M7 + Replay after N-MNIST → SHD (seed 123, 100 samples per class). Hover over a point to see its class.</p>
+      </div>
+
+      <div class="metric-col">
+        <div class="metric visual">
+          <div class="m-num">0.600</div>
+          <div class="m-label">Silhouette, visual engrams</div>
+          <div class="m-sub">Davies–Bouldin 0.53: compact, well-separated clusters</div>
+        </div>
+        <div class="metric audio">
+          <div class="m-num">0.198</div>
+          <div class="m-label">Silhouette, auditory engrams</div>
+          <div class="m-sub">Davies–Bouldin 1.80: looser clusters</div>
+        </div>
+        <div class="metric-text">
+          <p>The SHD clusters that sit closest together are <b>zero–null</b>, <b>six–sechs</b> and <b>one–neun</b>, exactly the pairs the classifier confuses. The representation geometry <em>explains</em> the error pattern.</p>
+          <p class="muted small">Single-task HGRN SNN reference [3]: 0.871 / 0.216.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== TAKEAWAYS ============================== -->
+<section class="section alt" id="takeaways">
+  <div class="wrap">
+    <h2><span class="sec-num">08</span>Takeaways</h2>
+    <ol class="takeaways">
+      <li><b>Architecture isolates memory.</b> Modality encoders and per-task heads give ≈&nbsp;0 forgetting, matching EWC with no regularization. This also holds with a third modality.</li>
+      <li><b>The gate defaults to Hopfield.</b> Vision goes to Hopfield in every variant. Audio → HGRN routing appears in only 1 of 3 seeds, and SHD accuracy doesn't depend on it.</li>
+      <li><b>The bottleneck is auditory representation, not forgetting.</b> The remaining errors are cross-language digit confusions, and the engram geometry shows them too.</li>
+      <li><b>Replay is cheap.</b> 500 × 512-d embeddings take ≈&nbsp;1 MB instead of raw spike trains, small enough for on-device memory budgets.</li>
+      <li><b>Energy-efficient backbone.</b> The prior SNN backbone [3] has 99.3% peak spike sparsity and ≈&nbsp;719× lower estimated energy than an ANN.</li>
+    </ol>
+    <details class="limits">
+      <summary>Limitations &amp; next steps</summary>
+      <p>Results use 3 seeds. The tri-modal results are preliminary, with no baselines yet. Audio → HGRN routing depends on the seed. The joint-training baseline scored below sequential training. Energy figures come from the prior backbone, not hardware measurements. <b>Next:</b> tri-modal baselines, centered alignment metrics, and deployment on neuromorphic hardware.</p>
+    </details>
+  </div>
+</section>
+
+<!-- ============================== ABSTRACT PDF ============================== -->
+<section class="section" id="abstract">
+  <div class="wrap">
+    <h2><span class="sec-num">09</span>Accepted abstract</h2>
+    <p class="lede">The one-page abstract accepted at the Women in Machine Learning workshop, NeurIPS 2026.</p>
+    <div class="pdf-frame">
+      <object data="assets/pdf/m7_wiml2026_abstract.pdf#view=FitH" type="application/pdf" aria-label="Accepted abstract PDF">
+        <div class="pdf-fallback">
+          <p>Your browser can't display the PDF here.</p>
+          <a class="btn" href="assets/pdf/m7_wiml2026_abstract.pdf" target="_blank" rel="noopener">Open the abstract (PDF)</a>
+        </div>
+      </object>
+    </div>
+    <p class="note"><a href="assets/pdf/m7_wiml2026_abstract.pdf" download>Download PDF</a> · The numbers on this page are the final 3-seed results presented at the poster. The abstract reports an earlier run.</p>
+  </div>
+</section>
+
+<!-- ============================== AUTHORS ============================== -->
+<section class="section alt" id="authors">
+  <div class="wrap">
+    <h2><span class="sec-num">10</span>Authors</h2>
+    <div class="author-grid" id="author-grid"><!-- filled from site-config.js --></div>
+    <div class="repo-card" id="repo-card"><!-- filled from site-config.js --></div>
+  </div>
+</section>
+
+<!-- ============================== CITE ============================== -->
+<section class="section" id="cite">
+  <div class="wrap">
+    <h2><span class="sec-num">11</span>Citation</h2>
+    <div class="bib">
+      <button class="copy" id="copy-bib" type="button">Copy</button>
+<pre id="bibtex"><code>@inproceedings{effiong2026m7,
+  title     = {Modality-Adaptive Memory Gating with Embedding Replay
+               for Continual Learning in Spiking Neural Networks},
+  author    = {Effiong, Blessing and Kim, Minju and Thasin, Maisha and
+               Rehman, Junaid and Roy, Somshubhra and Tan, Veric and
+               Nkrumah, Isaac},
+  booktitle = {Women in Machine Learning Workshop (WiML) at NeurIPS},
+  year      = {2026}
+}</code></pre>
+    </div>
+
+    <h3 class="sub">References</h3>
+    <ol class="refs">
+      <li>G. Orchard et al. Converting static image datasets to spiking neuromorphic datasets using saccades. <i>Front. Neurosci.</i>, 2015.</li>
+      <li>B. Cramer et al. The Heidelberg spiking data sets for the systematic evaluation of spiking neural networks. <i>IEEE TNNLS</i>, 2022.</li>
+      <li>B. Effiong, J. Rehman, S. Roy, M. Kim, C.-Y. Tseng, I. Nkrumah. Modality-dependent memory mechanisms in cross-modal neuromorphic computing. <i>IEEE Computer</i> 59(11):43–54, 2026. <a href="https://doi.org/10.1109/MC.2026.3696092" target="_blank" rel="noopener">doi:10.1109/MC.2026.3696092</a></li>
+      <li>J. Kirkpatrick et al. Overcoming catastrophic forgetting in neural networks. <i>PNAS</i>, 2017.</li>
+      <li>H. Ramsauer et al. Hopfield networks is all you need. <i>ICLR</i>, 2021.</li>
+      <li>J. L. McClelland et al. Why there are complementary learning systems in the hippocampus and neocortex. <i>Psychol. Rev.</i>, 1995.</li>
+      <li>A. Amir et al. A low power, fully event-based gesture recognition system. <i>CVPR</i>, 2017.</li>
+      <li>G. M. van de Ven, T. Tuytelaars, A. S. Tolias. Three types of incremental learning. <i>Nat. Mach. Intell.</i>, 2022.</li>
+    </ol>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <p>M7 · WiML @ NeurIPS 2026 · Atlanta</p>
+    <p class="muted">Page template free to reuse. Figures © the authors.</p>
+  </div>
+</footer>
+
+<div class="lightbox" id="lightbox" hidden>
+  <button class="lb-close" type="button" aria-label="Close">×</button>
+  <img alt="">
+  <p class="lb-cap"></p>
+</div>
+
+<script src="assets/js/site-config.js"></script>
+<script src="assets/js/tsne-data.js"></script>
+<script src="assets/js/main.js"></script>
+</body>
+</html>
